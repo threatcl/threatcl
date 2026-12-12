@@ -282,11 +282,29 @@ failed run leaves behind depends on where it stopped:
 
 Every endpoint the job needs from the image push onwards was observed in
 every release baseline and is on the list, so the residual risk is drift:
-a Dependabot bump to a step PR CI never runs (above all
-`actions/attest-build-provenance`), or an upstream change such as new
-Sigstore hosts. Before tagging after such a bump, check its release notes
-for new endpoints; if unsure, flip `release` to `egress-policy: audit` in a
-commit before the tag, then back with the observed list.
+a Dependabot bump to a step PR CI never runs (`docker/login-action`,
+`actions/attest-build-provenance`, GoReleaser's publish path), or an
+upstream change such as new Sigstore hosts. PR CI's `validate` job covers
+the rest of the build path, so only those steps need checking.
+
+**Release baseline: `2dec92d` (v0.6.15, 2026-12-12)** — the last release
+whose egress was observed against the current `release` list. **Before
+each tag:**
+
+1. Diff the release path against the baseline:
+   `git diff 2dec92d -- .github/workflows/release.yml .goreleaser.yaml Dockerfile.goreleaser`
+2. Allowlist edits, and bumps to steps that `validate` also runs (checkout,
+   setup-go, QEMU, buildx, syft), are already proven by PR CI. If the
+   release-only steps are unchanged (`docker/login-action`,
+   `attest-build-provenance`, the `goreleaser-action` / GoReleaser
+   version, the digest-resolve step), tag as normal.
+3. If any of them changed, check their release notes for new endpoints. If
+   unsure, flip `release` to `egress-policy: audit` in a commit before the
+   tag, then back to `block` with the observed list.
+4. After the release, check the tagged run's "Post Harden runner" step for
+   `domain not allowed` / `ip address dropped` lines (the table above says
+   what a failure leaves behind), then move the baseline above to the new
+   tag's commit.
 
 ---
 
