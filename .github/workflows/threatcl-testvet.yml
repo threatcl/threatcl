@@ -9,10 +9,27 @@ jobs:
   testvet:
     runs-on: ubuntu-latest
     steps:
-      - name: Harden runner (egress audit)
+      # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+      # raw.githubusercontent.com is also hit by the tests themselves: they load
+      # examples/tm3.hcl, whose `imports` fetch remote files (cmd/threatcl,
+      # internal/cache, internal/tmloader).
+      - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.github.com:443
+            codeload.github.com:443
+            dl.google.com:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            proxy.golang.org:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            storage.googleapis.com:443
+            sum.golang.org:443
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

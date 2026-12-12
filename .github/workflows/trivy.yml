@@ -26,10 +26,28 @@ jobs:
       contents: read
       security-events: write # upload SARIF findings to code scanning
     steps:
-      - name: Harden runner (egress audit)
+      # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+      # mirror.gcr.io: trivy's vuln DB (its fallback, ghcr.io, is listed anyway).
+      # ghcr.io + pkg-containers: pulling the scanned image. check.trivy.dev:
+      # trivy's version check. get.trivy.dev: setup-trivy's binary install when
+      # its cache misses (redirects to GitHub release assets).
+      - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.github.com:443
+            check.trivy.dev:443
+            codeload.github.com:443
+            get.trivy.dev:443
+            ghcr.io:443
+            github.com:443
+            mirror.gcr.io:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -165,28 +165,146 @@ controls on the release path.
 
 Do these **in order**, after the workflow change merges:
 
-- [ ] Delete the old rolling dev pre-release and its tag:
+State checked 2026-12-12 (`gh api`): all four items are done.
+
+- [x] Delete the old rolling dev pre-release and its tag:
   `gh release delete dev --repo threatcl/threatcl --cleanup-tag --yes`
   (Doing this before the toggle is belt-and-braces ordering, not a hard
   requirement — `dev` predates enablement so it stays legacy-mutable either
   way, and deleting a *mutable* release never burns its tag name. Only
-  deleting an *immutable* release retires the tag permanently.)
-- [ ] Enable immutable releases: Settings → General → Releases →
+  deleting an *immutable* release retires the tag permanently.) The release
+  is gone; a stray `refs/tags/dev` tag is still on the remote (harmless —
+  it is outside the `v*` ruleset and nothing triggers on it).
+- [x] Enable immutable releases: Settings → General → Releases →
   **Immutable releases**. Existing releases stay legacy-mutable; every new
-  release (from the next `v*` tag) publishes immutable.
-- [ ] Protect the environment: Settings → Environments → `release` → add
+  release (from the next `v*` tag) publishes immutable. Enabled; every
+  release from v0.6.1 on is immutable.
+- [x] Protect the environment: Settings → Environments → `release` → add
   **Required reviewers** (yourself; leave "Prevent self-review" off — solo
   maintainer), and under **Deployment branches and tags** select "Selected
   branches and tags" with a tag rule for `v*` (defense-in-depth: the
   environment then refuses non-`v*` refs even if the workflow trigger were
-  ever loosened).
-- [ ] After the next real release: pull the harden-runner audit baseline for
+  ever loosened). Configured: one required reviewer + a `v*` tag policy.
+- [x] After the next real release: pull the harden-runner audit baseline for
   the `release` job and flip it to `egress-policy: block` +
-  `allowed-endpoints` (the standing Phase 5 follow-up).
+  `allowed-endpoints` (the standing Phase 5 follow-up). Done in
+  [Phase 7](#phase-7--egress-enforcement-harden-runner-block), from the
+  v0.6.10–v0.6.15 release baselines.
 
 The release flow becomes: push signed `v*` tag → `release` job pauses →
 approve in the UI → GoReleaser publishes (draft → immutable) → provenance
 attested. One extra click per release.
+
+### Phase 7 — Egress enforcement (harden-runner block)
+
+Every job's harden-runner moves from `egress-policy: audit` to **`block`**
+with an explicit, sorted per-job `allowed-endpoints` list — all nine jobs
+across the seven workflows, `release` and `trivy` included. A connection to a
+host that isn't on the list fails at connect time, so a compromised action or
+dependency can't send data out of the runner. (Supersedes #191, whose lists
+predated six months of action bumps and a runner-image change.)
+
+**How the lists were built.** The harden-runner post step prints the agent
+log into the job log: one `domain resolved: X` / `endpoint called … domain:
+X, process: P` line per connection. Those lines were harvested from every run
+still within log retention — 612 runs from 2026-09-15 to 2026-12-12 (older
+logs have expired), including six real releases (v0.6.10–v0.6.15; v0.6.15
+was cut from the exact action pins this phase shipped with) and twelve
+weekly `trivy` runs. The lists are that observed egress per job, plus a few
+documented cache-miss paths the same tools use: setup-go's
+`go.dev`/`dl.google.com` fallback for a Go release not yet in its manifest,
+`sum.golang.org` for go.sum misses, GitHub's `objects`/`codeload` hosts, and
+Docker Hub's alternate blob CDN. Entries that aren't obvious:
+
+- `testvet`: `raw.githubusercontent.com` is hit by the tests themselves —
+  they load `examples/tm3.hcl`, whose `imports` fetch remote files.
+- `zizmor`: `pypi.org` + `files.pythonhosted.org` — zizmor-action pip-installs
+  a hash-pinned zizmor wheel (it no longer pulls a `ghcr.io` container).
+- `validate` / `release`: Docker Hub (`registry-1`, `auth`, the
+  CloudFront/Cloudflare CDNs and an S3 fallback) for the QEMU binfmt,
+  buildkit and alpine images; `tuf-repo-cdn.sigstore.dev`, which `dockerd`
+  (Docker Engine 29.x on the runner image, since 2026-11-14) fetches during
+  image pulls; `toolbox-data.anchore.io`, syft's version check.
+- `release` adds the publish endpoints: `ghcr.io` +
+  `pkg-containers.githubusercontent.com` (image push, digest lookup,
+  attestation referrer), `uploads.github.com` (release assets), and Sigstore
+  `fulcio`/`rekor` (provenance signing).
+- `trivy`: `mirror.gcr.io` (vuln DB; its `ghcr.io` fallback is listed
+  anyway), `ghcr.io` + `pkg-containers` (the scanned image),
+  `check.trivy.dev` (version check), `get.trivy.dev` (setup-trivy's binary
+  install on a cache miss). No Java DB is ever fetched: the image is
+  `FROM scratch` with no JARs.
+
+**What the agent allows on its own** (agent v0.18.2, pinned via
+harden-runner v2.24.0): the Actions control plane
+(`*.actions.githubusercontent.com`, `codeload.github.com`,
+`actions-results-receiver-production.githubapp.com`,
+`productionresultssa*.blob.core.windows.net`), StepSecurity's own API, and
+the Azure WireServer/metadata IPs (`168.63.129.16`, `169.254.169.254`). It
+also allows `github.com`, `*.github.com`, `*.githubapp.com` and `ghcr.io` —
+but only when a StepSecurity API call at job start succeeds. That call has
+never failed here, but `github.com`, `api.github.com`, `uploads.github.com`
+and `ghcr.io` stay listed explicitly so a StepSecurity outage can't break a
+job.
+
+**Expected, harmless drops** under block: NTP time sync from the runner OS
+(`169.254.169.123`, `91.189.91.x`, `185.125.190.x`), an occasional
+StepSecurity telemetry IP, and `api.snapcraft.io` (snapd). Don't add these.
+
+**What PR CI exercises.** A pull request runs `testvet`, `govulncheck`,
+CodeQL, `dependency-review`, `zizmor` and `validate` under block, so a green
+PR proves those lists — except CodeQL's `uploads.github.com`, used only on
+default-branch runs. Three jobs never run on a PR: `dev` (push to `main`; its
+needs are a subset of `validate`'s), `trivy` (schedule/manual — test a list
+change with `gh workflow run trivy.yml --ref <branch>`), and `release`
+(tags only).
+
+**When a job fails on a blocked endpoint** (typically after a Dependabot
+action bump changes what an action downloads): the harden-runner post step
+prints the agent log — look for `domain not allowed: X` / `ip address
+dropped: IP` — and links the run's StepSecurity insights page. Add the host
+to that job's list (sorted, with a comment if the reason isn't obvious) and
+re-run.
+
+**The `release` job needs more care**, because GoReleaser publishes *before*
+the attest steps run, and a failed tag can't simply be retried: the `v*`
+ruleset forbids deleting or moving the tag, and a re-run uses the workflow
+file from the tag's commit — the same allowlist. Whatever the failure, the
+fix is: correct the list on `main`, then cut the next patch tag. What the
+failed run leaves behind depends on where it stopped:
+
+| Blocked during | Left behind | Clean-up before the next tag |
+|---|---|---|
+| Anything before GoReleaser's publishing phase (checkout, setup, build, archives, SBOMs, checksums, the image build's base pulls) | Nothing published; the version number is spent | None |
+| GoReleaser's image push (`ghcr.io`) | Possibly `:v<version>` **and `:latest`** on ghcr, without provenance | Delete the orphan package version(s), or let the next release move `:latest` |
+| GoReleaser's GitHub release (`api.github.com` / `uploads.github.com`) | The pushed images + a **draft** release (drafts aren't immutable) | Delete the draft; as above for the images |
+| The attest steps (`fulcio`, `rekor`, `api.github.com`, `ghcr.io`) | A published, **immutable** release + `:latest` with no SLSA provenance. Not repairable for that version: a re-run fails at GoReleaser (the release already exists), and attesting from another run would name the wrong run | Say so in the next release's notes |
+
+Every endpoint the job needs from the image push onwards was observed in
+every release baseline and is on the list, so the residual risk is drift:
+a Dependabot bump to a step PR CI never runs (`docker/login-action`,
+`actions/attest-build-provenance`, GoReleaser's publish path), or an
+upstream change such as new Sigstore hosts. PR CI's `validate` job covers
+the rest of the build path, so only those steps need checking.
+
+**Release baseline: `2dec92d` (v0.6.15, 2026-12-12)** — the last release
+whose egress was observed against the current `release` list. **Before
+each tag:**
+
+1. Diff the release path against the baseline:
+   `git diff 2dec92d -- .github/workflows/release.yml .goreleaser.yaml Dockerfile.goreleaser`
+2. Allowlist edits, and bumps to steps that `validate` also runs (checkout,
+   setup-go, QEMU, buildx, syft), are already proven by PR CI. If the
+   release-only steps are unchanged (`docker/login-action`,
+   `attest-build-provenance`, the `goreleaser-action` / GoReleaser
+   version, the digest-resolve step), tag as normal.
+3. If any of them changed, check their release notes for new endpoints. If
+   unsure, flip `release` to `egress-policy: audit` in a commit before the
+   tag, then back to `block` with the observed list.
+4. After the release, check the tagged run's "Post Harden runner" step for
+   `domain not allowed` / `ip address dropped` lines (the table above says
+   what a failure leaves behind), then move the baseline above to the new
+   tag's commit.
 
 ---
 
@@ -386,7 +504,7 @@ These underpin both tracks (a compromised Action can forge provenance or push to
 | Dependency review gate on PRs                        | ✅ (Phase 5) | `.github/workflows/dependency-review.yml` fails PRs that *introduce* deps with known vulns (`fail-on-severity: low`). |
 | zizmor (workflow static analysis)                    | ✅ (Phase 5) | `.github/workflows/zizmor.yml`, SARIF → code scanning. Baseline findings fixed: `persist-credentials: false` on every checkout; `cache: false` on `setup-go` in the artifact-building `release.yml` jobs (cache-poisoning). |
 | Trivy scan of the **published** image                | ✅ (Phase 5) | `.github/workflows/trivy.yml`, weekly + manual, scans `ghcr.io/threatcl/threatcl:latest` for newly disclosed base-layer (alpine) CVEs post-publication; SARIF → code scanning. Token-free replacement for the old Snyk container scan. |
-| harden-runner egress monitoring                      | 🔶 (Phase 5) | `step-security/harden-runner` on every job, `egress-policy: audit`. Follow-up: flip the `release` job (and then the rest) to `block` + `allowed-endpoints` once audit baselines exist. |
+| harden-runner egress enforcement                     | ✅ (Phase 5 audit → Phase 7 block) | `step-security/harden-runner` on every job, `egress-policy: block` with a per-job `allowed-endpoints` list built from the audit-mode baselines. See [Phase 7](#phase-7--egress-enforcement-harden-runner-block) for how the lists were built and the fix-a-blocked-job runbook. |
 | GoReleaser pinned to an exact version                | ✅ (Phase 5) | `goreleaser-action` previously floated `"~> v2"` — the binary is downloaded at run time, so the range was an unpinned build tool inside the most privileged job. Now `v2.16.0`, bumped deliberately. |
 | Base images digest-pinned                            | ✅ (Phase 5) | `Dockerfile` + `Dockerfile.goreleaser` pin `alpine`/`golang` bases by manifest-list digest; Dependabot's docker ecosystem updates digests alongside tags. |
 | SBOMs for released archives (SPDX, syft)             | ✅ (Phase 5) | `.goreleaser.yaml` `sboms:` emits one SBOM per archive; uploaded to releases and included in the `threatcl-dev` workflow artifact (Phase 6 retired the rolling `dev` pre-release), and covered by the release attestation step. The image already had an SBOM via `dockers_v2`. |
@@ -421,13 +539,14 @@ These underpin both tracks (a compromised Action can forge provenance or push to
 | 3     | README `gh attestation verify` docs (binaries + images-by-digest)      | Build L2 (consumer validation)   | ✅ |
 | 5     | Vuln scanning: `govulncheck` (push/PR + weekly) + PR dependency-review + weekly Trivy of the published image | Hygiene (vuln detection at source + post-publish) | ✅ |
 | 5     | zizmor workflow static analysis + baseline fixes (`persist-credentials: false` everywhere, no Go build cache in `release.yml`) | Hygiene (workflow control plane) | ✅ |
-| 5     | harden-runner on every job (`egress-policy: audit`)                     | Hygiene / Build isolation        | 🔶 audit; block pending baselines |
+| 5     | harden-runner on every job (`egress-policy: audit`)                     | Hygiene / Build isolation        | ✅ (superseded by Phase 7 block) |
 | 5     | Exact GoReleaser version pin + digest-pinned base images                | Build (pinned toolchain + inputs)| ✅ |
 | 5     | SBOMs for released archives (syft, SPDX) — uploaded + attested          | Build (transparency)             | ✅ |
 | 5     | CodeQL `security-extended` suite (chosen over adding gosec)             | Hygiene (SAST depth)             | ✅ |
 | 6     | `dev` builds moved from rolling pre-release to workflow artifacts (read-only token; immutability prerequisite) | Build (release-path groundwork) | ✅ |
-| 6     | Immutable releases (assets + tag locked at publish; GitHub release attestation) | Build (artifact immutability — the trusted-publishing analogue for GitHub Releases) | 🔶 workflow ready; pending Settings toggle |
-| 6     | `release` job gated on protected `release` environment (required reviewer + `v*` tag rule) | Build (interactive second factor on release authorization) | 🔶 wired in workflow; pending environment config |
+| 6     | Immutable releases (assets + tag locked at publish; GitHub release attestation) | Build (artifact immutability — the trusted-publishing analogue for GitHub Releases) | ✅ enabled (v0.6.1 onward) |
+| 6     | `release` job gated on protected `release` environment (required reviewer + `v*` tag rule) | Build (interactive second factor on release authorization) | ✅ configured |
+| 7     | harden-runner `egress-policy: block` + per-job `allowed-endpoints` on every job (incl. `release` and `trivy`) | Hygiene / Build isolation (egress enforcement) | ✅ |
 
 > ¹ **Activated 2026-06-28.** Both rulesets were imported from the committed JSON
 > and are live + non-bypassable on `main`/`v*` (`bypass_actors: []`); the redundant
@@ -461,6 +580,12 @@ These underpin both tracks (a compromised Action can forge provenance or push to
   *signed* annotated tag, so this cannot be fixed by "signing harder" in CI.
   Locally-signed tags are our convention; the enforced release-path controls are
   the Phase 6 environment approval and post-publish release immutability.
+- **The `release` job's egress allowlist is only proven by a real release.**
+  PR CI never runs it, and GoReleaser publishes before the attest steps, so an
+  endpoint that drifts off the list after a bump can produce a published,
+  immutable release without SLSA provenance. The
+  [Phase 7](#phase-7--egress-enforcement-harden-runner-block) runbook covers
+  prevention and clean-up.
 
 ---
 

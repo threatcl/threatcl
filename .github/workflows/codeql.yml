@@ -58,10 +58,27 @@ jobs:
         # If you are analyzing a compiled language, you can modify the 'build-mode' for that language to customize how
         # your codebase is analyzed, see https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/codeql-code-scanning-for-compiled-languages
     steps:
-    - name: Harden runner (egress audit)
+    # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+    # uploads.github.com: on default-branch runs, analyze uploads the CodeQL
+    # database (PR runs don't, so PR CI doesn't exercise this entry).
+    - name: Harden runner (egress block)
       uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
       with:
-        egress-policy: audit
+        egress-policy: block
+        allowed-endpoints: >
+          *.actions.githubusercontent.com:443
+          api.github.com:443
+          codeload.github.com:443
+          dl.google.com:443
+          github.com:443
+          go.dev:443
+          objects.githubusercontent.com:443
+          proxy.golang.org:443
+          raw.githubusercontent.com:443
+          release-assets.githubusercontent.com:443
+          storage.googleapis.com:443
+          sum.golang.org:443
+          uploads.github.com:443
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
