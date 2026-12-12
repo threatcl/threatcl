@@ -1,3 +1,13 @@
+## 0.6.15
+
+### 12 Dec, 2026
+
+CHANGES:
+
+* Bumped to threatcl/spec v0.8.7
+* Bumped to go 1.27.5 (GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039, GO-2026-7038, GO-2026-7037)
+* Bumped golang.org/x/net to v0.64.0 (GO-2026-7052, GO-2026-7051)
+
 ## 0.6.14
 
 ### 15 Nov, 2026
