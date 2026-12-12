@@ -27,12 +27,35 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Egress audit only for now: after a couple of clean audit baselines,
-      # flip to `egress-policy: block` with the observed `allowed-endpoints`.
-      - name: Harden runner (egress audit)
+      # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+      # Docker Hub (auth/registry-1 + blob CDNs, incl. the S3 fallback): QEMU
+      # binfmt, buildkit and the alpine base image. tuf-repo-cdn.sigstore.dev:
+      # dockerd (Docker Engine 29.x) fetches Sigstore TUF metadata during image
+      # pulls. toolbox-data.anchore.io: syft's version check.
+      - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.github.com:443
+            auth.docker.io:443
+            codeload.github.com:443
+            dl.google.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            proxy.golang.org:443
+            raw.githubusercontent.com:443
+            registry-1.docker.io:443
+            release-assets.githubusercontent.com:443
+            storage.googleapis.com:443
+            sum.golang.org:443
+            toolbox-data.anchore.io:443
+            tuf-repo-cdn.sigstore.dev:443
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,10 +97,26 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Harden runner (egress audit)
+      # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+      # toolbox-data.anchore.io: syft's version check.
+      - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.github.com:443
+            codeload.github.com:443
+            dl.google.com:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            proxy.golang.org:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            storage.googleapis.com:443
+            sum.golang.org:443
+            toolbox-data.anchore.io:443
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,12 +180,42 @@ jobs:
       artifact-metadata: write # storage record for attestations
     steps:
       # This job holds id-token + packages + contents write — the crown jewels.
-      # Egress audit only for now: after an audit baseline from a real release,
-      # flip to `egress-policy: block` with the observed `allowed-endpoints`.
-      - name: Harden runner (egress audit)
+      # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
+      # Build endpoints as in `validate`, plus publish: ghcr.io + pkg-containers
+      # (image push, digest lookup, attestation referrer), uploads.github.com
+      # (release assets), fulcio/rekor (provenance signing). GoReleaser
+      # publishes BEFORE the attest steps run, so a blocked publish or attest
+      # endpoint can leave a live release/image without provenance: follow the
+      # Phase 7 runbook in docs/SLSA.md before cutting the next tag.
+      - name: Harden runner (egress block)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            api.github.com:443
+            auth.docker.io:443
+            codeload.github.com:443
+            dl.google.com:443
+            docker-images-prod.s3.dualstack.us-east-1.amazonaws.com:443
+            fulcio.sigstore.dev:443
+            ghcr.io:443
+            github.com:443
+            go.dev:443
+            objects.githubusercontent.com:443
+            pkg-containers.githubusercontent.com:443
+            production.cloudflare.docker.com:443
+            production.cloudfront.docker.com:443
+            proxy.golang.org:443
+            raw.githubusercontent.com:443
+            registry-1.docker.io:443
+            rekor.sigstore.dev:443
+            release-assets.githubusercontent.com:443
+            storage.googleapis.com:443
+            sum.golang.org:443
+            toolbox-data.anchore.io:443
+            tuf-repo-cdn.sigstore.dev:443
+            uploads.github.com:443
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
