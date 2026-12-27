@@ -33,7 +33,7 @@ jobs:
       # dockerd (Docker Engine 29.x) fetches Sigstore TUF metadata during image
       # pulls. toolbox-data.anchore.io: syft's version check.
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -100,7 +100,7 @@ jobs:
       # Egress block + per-job allowlist; see docs/SLSA.md (Phase 7).
       # toolbox-data.anchore.io: syft's version check.
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -188,7 +188,7 @@ jobs:
       # endpoint can leave a live release/image without provenance: follow the
       # Phase 7 runbook in docs/SLSA.md before cutting the next tag.
       - name: Harden runner (egress block)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
