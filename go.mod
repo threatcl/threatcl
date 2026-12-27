@@ -24,7 +24,7 @@ require (
 	github.com/threatcl/spec v0.8.7
 	github.com/tliron/commonlog v0.2.21
 	github.com/tliron/glsp v0.2.2
-	github.com/vektah/gqlparser/v2 v2.5.66
+	github.com/vektah/gqlparser/v2 v2.5.67
 	github.com/yuin/goldmark v1.8.8
 	github.com/zclconf/go-cty v1.20.1
 	github.com/zenizh/go-capturer v0.0.0-20211219060012-52ea6c8fed04
