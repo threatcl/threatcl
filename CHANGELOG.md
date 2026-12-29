@@ -1,3 +1,17 @@
+## 0.6.16
+
+### 29 Dec, 2026
+
+CHANGES:
+
+* Bumped to threatcl/spec v0.8.8
+* Bumped other direct deps
+  * hashicorp/hcl/v2 v2.26.0
+  * mark3labs/mcp-go v1.10.0
+  * vektah/gqlparser/v2 v2.5.67
+  * yuin/goldmark v1.8.8
+  * zclconf/go-cty v1.20.1
+
 ## 0.6.15
 
 ### 12 Dec, 2026
